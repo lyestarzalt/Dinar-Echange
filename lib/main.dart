@@ -12,6 +12,7 @@ import 'package:dinar_echange/utils/enums.dart';
 import 'package:dinar_echange/firebase_options.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:dinar_echange/utils/logging.dart';
 import 'package:dinar_echange/providers/admob_provider.dart';
@@ -30,6 +31,11 @@ void main() async {
   await SystemChrome.setPreferredOrientations(
       [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
 
+  // Read PackageInfo up-front so Sentry init can tag every event with
+  // the exact build. Without this, all crash events land in one bucket
+  // and you can't tell v1.4.8+45 crashes from v1.4.8+44.
+  final info = await PackageInfo.fromPlatform();
+
   // Sentry hooks FlutterError.onError + PlatformDispatcher.instance.onError
   // itself, so uncaught framework/isolate errors flow through automatically.
   // Only actually ship events in release — in debug the local logger is
@@ -42,7 +48,12 @@ void main() async {
       options.dsn = kReleaseMode
           ? 'https://f1f7a30618f258e33a66822c14ab9637@o4508345478742016.ingest.de.sentry.io/4511980717867088'
           : '';
-      options.tracesSampleRate = 0.1;
+      // Crash reports only — no performance monitoring, no quota burn.
+      options.tracesSampleRate = 0.0;
+      // Format matches the Sentry convention: `<package>@<version>+<build>`.
+      options.release =
+          '${info.packageName}@${info.version}+${info.buildNumber}';
+      options.environment = kReleaseMode ? 'production' : 'development';
     },
     appRunner: () {
       // Kick off the daily-rates fetch before runApp so the network work
