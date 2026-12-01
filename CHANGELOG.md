@@ -13,6 +13,11 @@
 
 ### Bugs fixed:
 
+- **offline**: last known rates now load when offline (up to 7 days old); before, the app showed the error screen unless the cache was from that same morning([`263d4b5`](https://github.com/lyestarzalt/Dinar-Echange/commit/263d4b5dc275df8e8ddc9ba5c3e98f67ee2d3ee8))
+- **cache**: rates fetched before the 09:00 update are no longer kept all day; old cache entries are deleted instead of piling up([`263d4b5`](https://github.com/lyestarzalt/Dinar-Echange/commit/263d4b5dc275df8e8ddc9ba5c3e98f67ee2d3ee8))
+- **ads**: no more extra interstitial requests on every screen visit, and no new banner request each time the keyboard opens([`2210508`](https://github.com/lyestarzalt/Dinar-Echange/commit/22105088098a1b2ec8e3d5fd2796b7ec9475472e))
+- **ios**: tracking and notification permission prompts no longer compete, so the ATT prompt always appears([`2210508`](https://github.com/lyestarzalt/Dinar-Echange/commit/22105088098a1b2ec8e3d5fd2796b7ec9475472e))
+- **notifications**: background push handler is kept in release builds([`2210508`](https://github.com/lyestarzalt/Dinar-Echange/commit/22105088098a1b2ec8e3d5fd2796b7ec9475472e))
 - **converter**: buy and sell rates were inverted, so conversions came out about 1.3% too generous in both directions([`ee5cece`](https://github.com/lyestarzalt/Dinar-Echange/commit/ee5cece4c83a774bfcfc9b2176196290d5923e03))
 - **graph**: hero now shows the value of the point you scrub to, and y-axis labels no longer clip([`4271440`](https://github.com/lyestarzalt/Dinar-Echange/commit/4271440df619a375b64e70332e044434eb868ee5))
 - **graph**: errors were re-thrown after being handled([`0a1a026`](https://github.com/lyestarzalt/Dinar-Echange/commit/0a1a026ea1239df1e9094e6b597f59dafb0b2b6e))
