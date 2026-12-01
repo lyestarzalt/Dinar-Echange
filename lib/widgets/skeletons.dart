@@ -61,8 +61,8 @@ class CurrencyListSkeleton extends StatelessWidget {
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         itemCount: rows,
-        separatorBuilder: (_, __) => const SizedBox(height: 8),
-        itemBuilder: (_, __) => const _CurrencyRowSkeleton(),
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (_, _) => const _CurrencyRowSkeleton(),
       ),
     );
   }
