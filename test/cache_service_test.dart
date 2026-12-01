@@ -1,20 +1,40 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dinar_echange/services/cache_service.dart';
+
+/// Algeria is UTC+1 all year (no DST), so Algiers wall-clock 10:00 is
+/// 09:00 UTC. Tests express "now" and cache timestamps in UTC.
+CacheManager cacheAt(DateTime utcNow) => CacheManager(clock: () => utcNow);
+
+String entry(DateTime writtenAtUtc, {Object? data}) => json.encode({
+      'data': data ?? [1, 2, 3],
+      'timestamp': writtenAtUtc.millisecondsSinceEpoch,
+    });
 
 void main() {
   final cache = CacheManager();
 
   group('generateCacheKey', () {
-    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-
-    test('appends today\'s date with no suffix', () {
-      expect(cache.generateCacheKey('rates'), 'rates_$today');
+    test('uses the Algeria date, not the device date', () {
+      // 23:30 UTC on Dec 1 is already 00:30 on Dec 2 in Algiers.
+      final c = cacheAt(DateTime.utc(2026, 12, 1, 23, 30));
+      expect(c.generateCacheKey('rates'), 'rates_2026-12-02');
     });
 
     test('inserts the suffix before the date', () {
-      expect(cache.generateCacheKey('rates', suffix: 'EUR'),
-          'rates_EUR_$today');
+      final c = cacheAt(DateTime.utc(2026, 12, 1, 12));
+      expect(c.generateCacheKey('rates', suffix: 'EUR'),
+          'rates_EUR_2026-12-01');
+    });
+
+    test('accepts an explicit date for look-back keys', () {
+      final c = cacheAt(DateTime.utc(2026, 12, 1, 12));
+      expect(
+          c.generateCacheKey('rates',
+              suffix: 'EUR', date: DateTime.utc(2026, 11, 28)),
+          'rates_EUR_2026-11-28');
     });
   });
 
@@ -60,16 +80,92 @@ void main() {
     });
   });
 
-  group('isSameDay / isPreviousDay', () {
-    final base = DateTime(2024, 6, 15);
+  group('isCacheDateValid (rates refresh at 09:00 Algiers)', () {
+    Map<String, dynamic> writtenAt(DateTime utc) =>
+        {'timestamp': utc.millisecondsSinceEpoch};
 
-    test('isSameDay matches on same day-of-month', () {
-      expect(cache.isSameDay(base, DateTime(2024, 6, 15, 12)), isTrue);
+    test('valid: written after today\'s 09:00 update', () {
+      final c = cacheAt(DateTime.utc(2026, 12, 2, 9)); // 10:00 Algiers
+      expect(c.isCacheDateValid(writtenAt(DateTime.utc(2026, 12, 2, 8, 30))),
+          isTrue);
     });
 
-    test('isPreviousDay matches the day before', () {
-      final yesterday = DateTime(2024, 6, 14, 8);
-      expect(cache.isPreviousDay(yesterday, base), isTrue);
+    test('invalid: written today before the 09:00 update', () {
+      // Fetched at 08:30 Algiers, now 10:00: that is yesterday's data.
+      final c = cacheAt(DateTime.utc(2026, 12, 2, 9));
+      expect(c.isCacheDateValid(writtenAt(DateTime.utc(2026, 12, 2, 7, 30))),
+          isFalse);
+    });
+
+    test('valid: before 09:00, last evening\'s fetch is still current', () {
+      final c = cacheAt(DateTime.utc(2026, 12, 2, 7)); // 08:00 Algiers
+      expect(c.isCacheDateValid(writtenAt(DateTime.utc(2026, 12, 1, 19))),
+          isTrue);
+    });
+
+    test('invalid: before 09:00, yesterday\'s pre-update fetch', () {
+      final c = cacheAt(DateTime.utc(2026, 12, 2, 7));
+      expect(c.isCacheDateValid(writtenAt(DateTime.utc(2026, 12, 1, 7, 30))),
+          isFalse);
+    });
+
+    test('invalid: same day-of-month one month earlier', () {
+      // The old check compared only `.day`, so Nov 1 looked like Dec 1.
+      final c = cacheAt(DateTime.utc(2026, 12, 1, 9));
+      expect(c.isCacheDateValid(writtenAt(DateTime.utc(2026, 11, 1, 9, 30))),
+          isFalse);
+    });
+  });
+
+  group('getCache', () {
+    final now = DateTime.utc(2026, 12, 2, 9);
+
+    test('returns null for an expired entry by default', () async {
+      SharedPreferences.setMockInitialValues(
+          {'rates_2026-11-29': entry(DateTime.utc(2026, 11, 29, 10))});
+      expect(await cacheAt(now).getCache('rates_2026-11-29'), isNull);
+    });
+
+    test('allowStale returns an expired entry', () async {
+      SharedPreferences.setMockInitialValues(
+          {'rates_2026-11-29': entry(DateTime.utc(2026, 11, 29, 10))});
+      final got =
+          await cacheAt(now).getCache('rates_2026-11-29', allowStale: true);
+      expect(got?['data'], [1, 2, 3]);
+    });
+
+    test('allowStale still rejects empty data', () async {
+      SharedPreferences.setMockInitialValues({
+        'rates_2026-11-29':
+            entry(DateTime.utc(2026, 11, 29, 10), data: <dynamic>[])
+      });
+      expect(
+          await cacheAt(now).getCache('rates_2026-11-29', allowStale: true),
+          isNull);
+    });
+  });
+
+  group('pruneExpired', () {
+    test('removes dated keys older than keepDays for the given bases only',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        'rates_2026-11-20': 'old',
+        'rates_EUR_2026-11-01': 'old',
+        'rates_2026-11-28': 'recent',
+        'rates_EUR_2026-12-02': 'today',
+        'themeOption': 'dark',
+        'other_2026-11-01': 'not ours',
+      });
+      await cacheAt(DateTime.utc(2026, 12, 2, 9))
+          .pruneExpired(bases: ['rates'], keepDays: 7);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getKeys(), {
+        'rates_2026-11-28',
+        'rates_EUR_2026-12-02',
+        'themeOption',
+        'other_2026-11-01',
+      });
     });
   });
 }
