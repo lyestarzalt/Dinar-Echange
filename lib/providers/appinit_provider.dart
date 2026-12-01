@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:dinar_echange/utils/logging.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:dinar_echange/services/preferences_service.dart';
 import 'package:dinar_echange/l10n/gen_l10n/app_localizations.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -17,9 +16,14 @@ import 'package:dinar_echange/providers/admob_provider.dart';
 import 'package:dinar_echange/services/remote_config_service.dart';
 
 class AppInitializationProvider with ChangeNotifier {
+  AppInitializationProvider({required this._adProvider});
+
   AppState<List<Currency>> _parallelState = AppState.loading();
   AppState<List<Currency>> _officialState = AppState.loading();
-  final AdProvider _adProvider = AdProvider();
+
+  /// The app-wide AdProvider (the one the widget tree reads), so the
+  /// interstitial loaded here is the one the UI later shows.
+  final AdProvider _adProvider;
   AppState<List<Currency>> get parallelState => _parallelState;
   AppState<List<Currency>> get officialState => _officialState;
 
@@ -57,19 +61,35 @@ class AppInitializationProvider with ChangeNotifier {
 
   Future<void> _deferOtherInitializations() async {
     await Future.wait([
-      _initializeMobileAds(),
-      _enableFirebaseAnalytics(),
-      _requestNotificationPermissions(),
-      _setupFirebaseMessaging(),
-      _loadInterstitialAd(),
-      RemoteConfigService.instance.initialize()
-    ])
-        .then((_) => AppLogger.logInfo(
-            'Deferred Firebase and related services initialized.'))
-        .catchError((Object error) => AppLogger.logError(
-            'Deferred initialization error',
-            error: error,
-            isFatal: true));
+      _step('Firebase Analytics', _enableFirebaseAnalytics),
+      _step('Remote Config', RemoteConfigService.instance.initialize),
+      _initializeAdsAndPermissions(),
+    ]);
+    AppLogger.logInfo('Deferred Firebase and related services initialized.');
+  }
+
+  /// Order matters here:
+  /// - iOS shows one system prompt at a time, so asking for tracking and
+  ///   notifications together can drop one of them (and a missing ATT
+  ///   prompt is an App Store rejection).
+  /// - The first ad request should go out after the ATT answer and after
+  ///   the Mobile Ads SDK has finished initialising.
+  /// Each step is isolated so one failure doesn't skip the rest.
+  Future<void> _initializeAdsAndPermissions() async {
+    await _step('Tracking authorization', _requestTrackingAuthorization);
+    await _step('Mobile Ads', _initializeMobileAds);
+    await _step('Interstitial ad', _loadInterstitialAd);
+    await _step('Notification permissions', _requestNotificationPermissions);
+    await _step('Firebase Messaging', _setupFirebaseMessaging);
+  }
+
+  Future<void> _step(String name, Future<void> Function() run) async {
+    try {
+      await run();
+    } catch (error, stackTrace) {
+      AppLogger.logError('Deferred initialization failed: $name',
+          error: error, stackTrace: stackTrace, isFatal: true);
+    }
   }
 
   void handleInitializationError(Object? e, StackTrace stackTrace) {
@@ -94,18 +114,8 @@ class AppInitializationProvider with ChangeNotifier {
   }
 
   Future<void> _loadInterstitialAd() async {
-    try {
-      _adProvider.loadInterstitialAd();
-
-      AppLogger.logInfo('InterstitialAd loading initiated.');
-    } catch (error, stackTrace) {
-      AppLogger.logError(
-        'Failed to load InterstitialAd.',
-        error: error,
-        stackTrace: stackTrace,
-        reportToSentry: false,
-      );
-    }
+    _adProvider.loadInterstitialAd();
+    AppLogger.logInfo('InterstitialAd loading initiated.');
   }
 
   Future<void> _enableFirebaseAnalytics() async {
@@ -113,17 +123,17 @@ class AppInitializationProvider with ChangeNotifier {
     AppLogger.logInfo('Firebase Analytics collection enabled.');
   }
 
-  Future<void> _initializeMobileAds() async {
+  Future<void> _requestTrackingAuthorization() async {
     // iOS 14.5+ requires an ATT prompt before IDFA is available to AdMob.
-    // The plugin is a no-op on Android and older iOS.
-    if (Platform.isIOS) {
-      final status =
-          await AppTrackingTransparency.trackingAuthorizationStatus;
-      if (status == TrackingStatus.notDetermined) {
-        await AppTrackingTransparency.requestTrackingAuthorization();
-      }
+    if (!Platform.isIOS) return;
+    final status = await AppTrackingTransparency.trackingAuthorizationStatus;
+    if (status == TrackingStatus.notDetermined) {
+      await AppTrackingTransparency.requestTrackingAuthorization();
     }
-    MobileAds.instance.initialize();
+  }
+
+  Future<void> _initializeMobileAds() async {
+    await MobileAds.instance.initialize();
     AppLogger.logInfo('MobileAds activated.');
   }
 
@@ -185,12 +195,5 @@ class AppInitializationProvider with ChangeNotifier {
       AppLogger.logInfo(
           "FCM: swapped topic 'allDevices_$subscribedLanguage' → 'allDevices_$desiredLanguage'.");
     }
-
-    // Setup background message handling
-    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
   }
-}
-
-Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
 }

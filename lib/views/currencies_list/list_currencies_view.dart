@@ -18,7 +18,7 @@ class CurrencyListScreen extends StatefulWidget {
   const CurrencyListScreen({super.key, required this.marketType});
 
   @override
-  _CurrencyListScreenState createState() => _CurrencyListScreenState();
+  State<CurrencyListScreen> createState() => _CurrencyListScreenState();
 }
 
 class _CurrencyListScreenState extends State<CurrencyListScreen>
@@ -32,7 +32,7 @@ class _CurrencyListScreenState extends State<CurrencyListScreen>
         child: RefreshIndicator(
           onRefresh: _handleRefresh,
           child: Consumer<ListCurrencyProvider>(
-            builder: (_, provider, __) => ReorderableListView.builder(
+            builder: (_, provider, _) => ReorderableListView.builder(
               shrinkWrap: true,
               itemCount: provider.selectedCurrencies.length,
               itemBuilder: (context, index) =>
@@ -139,10 +139,10 @@ class _CurrencyListScreenState extends State<CurrencyListScreen>
 void _showAddCurrencyPage(BuildContext context) {
   final AdProvider adProvider = Provider.of<AdProvider>(context, listen: false);
   if (shouldShowAd('ad_show_chance_open') && adProvider.isInterstitialAdLoaded) {
-    adProvider.showInterstitialAd();
     adProvider.onAdDismissed(() {
       if (context.mounted) _navigateToAddCurrencyPage(context);
     });
+    adProvider.showInterstitialAd();
   } else {
     _navigateToAddCurrencyPage(context);
   }

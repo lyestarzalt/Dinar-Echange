@@ -18,10 +18,6 @@ class AdProvider with ChangeNotifier {
   bool get isInterstitialAdLoaded => _isInterstitialAdLoaded;
   BannerAd? get bannerAd => _bannerAd;
 
-  AdProvider() {
-    loadInterstitialAd();
-  }
-
   final String bannerAdUnitId = kReleaseMode
       ? 'ca-app-pub-7264503053372654/2483013282' // Production ad unit ID
       : Platform.isAndroid

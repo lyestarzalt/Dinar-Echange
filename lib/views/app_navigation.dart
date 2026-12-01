@@ -113,8 +113,8 @@ class MainNavigation extends StatelessWidget {
       BuildContext context, int index, AdProvider adProvider) {
     HapticFeedback.selectionClick();
     if (shouldShowAd('ad_show_chance_nav') && adProvider.isInterstitialAdLoaded) {
-      adProvider.showInterstitialAd();
       adProvider.onAdDismissed(() => onItemSelected(index));
+      adProvider.showInterstitialAd();
     } else {
       onItemSelected(index);
     }

@@ -11,6 +11,7 @@ import 'package:dinar_echange/providers/appinit_provider.dart';
 import 'package:dinar_echange/utils/enums.dart';
 import 'package:dinar_echange/firebase_options.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -18,6 +19,14 @@ import 'package:dinar_echange/utils/logging.dart';
 import 'package:dinar_echange/providers/admob_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
+
+/// Runs in a separate background isolate when a push arrives while the
+/// app is terminated or backgrounded. It must be a top-level function
+/// marked as an entry point, or release builds tree-shake it away.
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+}
 
 void main() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +36,9 @@ void main() async {
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   AppLogger.logInfo('Firebase Core initialized.');
+  // Must be registered before runApp so pushes that arrive while the
+  // app is in the background are handled from the first launch.
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   await PreferencesService().init();
   await SystemChrome.setPreferredOrientations(
       [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
@@ -58,16 +70,22 @@ void main() async {
     appRunner: () {
       // Kick off the daily-rates fetch before runApp so the network work
       // overlaps with the widget tree building.
-      final appInit = AppInitializationProvider()..initializeApp();
-      runApp(DinarEchange(appInit: appInit));
+      // One AdProvider for the whole app. AppInitializationProvider loads
+      // the interstitial into it once the Mobile Ads SDK is ready.
+      final adProvider = AdProvider();
+      final appInit = AppInitializationProvider(adProvider: adProvider)
+        ..initializeApp();
+      runApp(DinarEchange(appInit: appInit, adProvider: adProvider));
     },
   );
 }
 
 class DinarEchange extends StatelessWidget {
-  const DinarEchange({super.key, required this.appInit});
+  const DinarEchange(
+      {super.key, required this.appInit, required this.adProvider});
 
   final AppInitializationProvider appInit;
+  final AdProvider adProvider;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +95,7 @@ class DinarEchange extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => AppProvider()),
         ChangeNotifierProvider.value(value: appInit),
-        ChangeNotifierProvider(create: (_) => AdProvider()),
+        ChangeNotifierProvider.value(value: adProvider),
       ],
       child: Consumer<AppProvider>(
         builder: (context, appProvider, child) {
