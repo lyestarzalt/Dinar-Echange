@@ -1,3 +1,9 @@
+## 1.5.1 (2026-12-06)
+
+### Bugs fixed:
+
+- **android**: app crashed on launch in 1.5.0 release builds. The code shrinker (R8 full mode, on by default since the Android Gradle Plugin moved past 7.x) removed the constructor Room uses to create WorkManager's database, which comes in through Google Mobile Ads. A keep rule now preserves it.
+
 ## 1.5.0 (2026-12-01)
 
 ### New feature:
